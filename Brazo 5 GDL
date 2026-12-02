@@ -1,0 +1,75 @@
+#include <Servo.h>
+#include <SoftwareSerial.h>
+
+SoftwareSerial bt(2, 4);   // RX, TX
+
+const byte NUM_SERVOS = 6;
+const byte PINES[NUM_SERVOS] = {3, 5, 6, 9, 10, 11};
+
+const byte ANG_MIN[NUM_SERVOS]   = {  0,   0,    0,   0,    0,   90};  // Pinza: mínimo 90° (menos la rompe)
+const byte ANG_MAX[NUM_SERVOS]   = {180, 180,  180, 180,  180,  180};  // Pinza: máximo 180°
+const byte ANG_INICIO            = 90;
+
+Servo servos[NUM_SERVOS];
+
+void leer(Stream &entrada, char *buf, byte &largo);
+void procesarComando(char *cmd);
+
+char bufBT[12],  bufUSB[12];
+byte largoBT = 0, largoUSB = 0;
+
+void setup() {
+  Serial.begin(9600);   // monitor serie para depurar
+  bt.begin(9600);       // velocidad por defecto del HC-05 en modo datos
+
+  for (byte i = 0; i < NUM_SERVOS; i++) {
+    // Se fija el ángulo ANTES de attach() para que el primer pulso ya esté
+    // dentro del rango permitido (evita un salto al encender).
+    servos[i].write(constrain(ANG_INICIO, ANG_MIN[i], ANG_MAX[i]));
+    servos[i].attach(PINES[i]);
+  }
+  Serial.println(F("Brazo listo. Esperando comandos..."));
+}
+
+void loop() {
+  leer(bt, bufBT, largoBT);
+  leer(Serial, bufUSB, largoUSB);
+}
+
+void leer(Stream &entrada, char *buf, byte &largo) {
+  while (entrada.available()) {
+    char c = entrada.read();
+
+    if (c == '\n' || c == '\r') {
+      if (largo > 0) {
+        buf[largo] = '\0';
+        procesarComando(buf);
+        largo = 0;
+      }
+    } else if (largo < 11) {
+      buf[largo++] = c;
+    } else {
+      largo = 0;  // línea demasiado larga: se descarta
+    }
+  }
+}
+
+void procesarComando(char *cmd) {
+  char *sep = strchr(cmd, ':');
+  if (sep == NULL) return;
+
+  *sep = '\0';
+  int servo  = atoi(cmd);
+  int angulo = atoi(sep + 1);
+
+  if (servo < 1 || servo > NUM_SERVOS) return;
+
+  byte i = servo - 1;
+  angulo = constrain(angulo, ANG_MIN[i], ANG_MAX[i]);
+  servos[i].write(angulo);
+
+  Serial.print(F("Servo "));
+  Serial.print(servo);
+  Serial.print(F(" -> "));
+  Serial.println(angulo);
+}
